@@ -1,128 +1,103 @@
-# ghostlock-ksu
+# ghostlock-x86 — PRIVATE working directory
 
-**KernelSU-Next, ported to run as a runtime-loadable module on BlueStacks 5 "Pie64"
-(Linux 4.19.195, x86_64, Android 9).** Build system, the port patch, late-load and
-bring-up scripts, and a Zygisk (NeoZygisk) + LSPosed bring-up — for rooting **your
-own** BlueStacks instance.
+**⚠️ PRIVATE. DO NOT PUBLISH.** This dir contains the actual GhostLock
+(CVE-2026-43499) exploit source + built binary. The public, exploit-free release
+lives separately at `../ghostlock-ksu-release/` → https://github.com/KeiraOMG0/ghostlock-ksu.
 
-> **Built and verified against BlueStacks `5.22.150.1014`** (Pie64, kernel 4.19.195
-> x86_64). It may work on other versions, but the kernel-symbol addresses are
-> build-specific — **run `scripts/00-check-compat.sh` first** to see if your build
-> matches or needs the addresses re-derived. See [`docs/COMPAT.md`](docs/COMPAT.md).
+Personal engineering reference for future-me. The deep technical log is **`NOTES.md`**;
+this README is just the map + quick commands.
 
-This is the part no existing tool does: a working **KernelSU** on BlueStacks' old
-x86_64 guest kernel, with no kernel rebuild, no vendor source, and no modification of
-BlueStacks' signed disks. Obtaining the *initial* root is a separate, already-solved
-step you bring yourself (below).
+## What this is
 
-> Single-user dev tooling for an emulator **you own and run locally**. This is a
-> local privilege escalation that requires you to be at the machine — not a remote
-> exploit. Don't use it on instances that aren't yours.
+Temporary in-memory root for my own BlueStacks 5 "Pie64" clone (**Pie64_4, adb
+`127.0.0.1:5595`**, kernel 4.19.195 x86_64, Android 9/SDK28), via a local FUTEX_PI
+use-after-free (CVE-2026-43499 "GhostLock"). Local LPE on an emulator I own, for dev.
+Does **not** touch the signed disks (fastboot.vdi / Root.vhd), so HD-Player's
+`Pie64.dsgn` integrity check never fires. Not persistent, not networked.
 
-## What's here / what's not
+CVE was patched upstream ~April 2026; BlueStacks' 4.19.195 build never got the fix.
 
-**In this repo (all original / GPL-clean):**
-- `port/` — the KernelSU-Next 4.19-x86_64 port as a patch against a pinned base
-  commit, plus the new files (`compat419.h`, `ksym_stubs.c`, `pkg_observer.h`).
-  The **full modified KernelSU-Next source tree** (GPLv2) is published as a fork:
-  **https://github.com/KeiraOMG0/ghostlock-ksu-next** (branch `ghostlock-4.19-x86_64`).
-- `scripts/01..03` — prepare a 4.19.195 kernel tree, apply the port, build `kernelsu.ko`.
-- `scripts/ghostroot.sh` + `.bat` — one-click late-load: waits for the instance,
-  loads the module, sets the manager, verifies `uid=0`.
-- `scripts/root-menu.sh` + `.bat` — interactive control menu (deploy, root shell,
-  status, KSU bring-up, Zygisk, Shizuku).
-- `scripts/zygisk_boot.sh` — NeoZygisk + LSPosed bring-up (device-side).
-- `docs/PORT.md` — the full technical writeup (the interesting part).
-- `docs/ROOT-DAEMON-SPEC.md` — the `rootd` interface the scripts assume.
+## Layout
 
-**NOT in this repo (by design):**
-- **No exploit.** This repo ships no privilege-escalation code or binary. Getting
-  the initial root is a prerequisite you satisfy yourself — see below.
+```
+README.md              this file
+NOTES.md               the real log: chain, offsets, firing config, KASLR, history
+build.sh               compile a src/*.c target -> out/  (NDK path hardcoded inside)
+src/
+  exploit.c            THE exploit (trigger -> reclaim -> arb write -> cred patch -> rootd deploy)
+  trigger.c            minimal UAF trigger (early bring-up / sanity)
+  tsprobe.c            TSC/timing probe (KernelSnitch feasibility check)
+  target_bs_pie64.h    DERIVED 4.19.195 offsets + symbol addrs (the heart of the port)
+  kutil.h              helpers
+out/
+  exploit_np           ← THE WORKING BINARY (static, non-PIE). Re-push after every reboot.
+  trigger, tsprobe     built probes
+scripts/               deploy + bring-up (host-side). Clean copies are in the public repo.
+  ghostroot.sh/.bat    one-click: wait -> insmod KSU -> set-manager -> verify uid0
+  root-menu.sh/.bat    interactive control menu
+  zygisk_boot.sh       NeoZygisk + LSPosed bring-up (device-side)
+  deploy-root.bat, root-shell.bat, root-nc.ps1   adb helpers
+  magisk-env.sh, msu, magisk-bin/, deploy-magisk.sh   Magisk late-load (superseded by KSU)
+dev/                   ARCHIVED bring-up harness (superseded; ran from top-level, not from dev/)
+  one.sh, sweep.sh, mark_sweep.sh, poison_test.sh
+archive/               stale logs + old oops dump + the pre-static exploit.old
+```
 
-## Getting the initial root (prerequisite)
+## The working firing config (memorize this — it's fragile)
 
-Loading a kernel module needs `CAP_SYS_MODULE`, so you need root **first**. On the
-vulnerable BlueStacks builds, the community **GhostLock** tool (the public
-implementation of **CVE-2026-43499**, a FUTEX_PI use-after-free) gives a temporary
-local root you can use to install a setuid helper. That CVE is public and was fixed
-upstream around **April 2026**; use it only on your own instance.
+```
+# on the instance, as uid 2000:
+PAYLOAD=1 RECVBLOCK=5000 RECVHOLDS=1 ./exploit_np rchain bss 15 130
+```
 
-- Find the public GhostLock / CVE-2026-43499 implementation (e.g. the "Root My
-  Galaxy" project and related writeups) and run it on your instance to get uid 0.
-- Use that root to drop a small **setuid-root helper** at `/data/local/tmp/rootd`
-  per **[`docs/ROOT-DAEMON-SPEC.md`](docs/ROOT-DAEMON-SPEC.md)**. If it lands on a
-  writable exec filesystem, the setuid bit survives reboot → permanent on-demand
-  root, and you only reload the module each boot.
+- `rchain bss` — fake rt_mutex/rbtree chain hosted in the **.bss of the static
+  non-PIE binary** (loads low+fixed at ~0x270000; a runtime mmap perturbs the reclaim
+  race and kills it — this was the big blocker).
+- `RECVBLOCK=5000 RECVHOLDS=1` — the recvmmsg reclaim **blocks** 5ms (SO_RCVTIMEO,
+  ≥1 jiffy) so the iovstack overlay on the freed waiter stays consistent. `RECVHOLDS`
+  **must be 1** (2/4/8 land 0). `PAYLOAD=1` arms the real fops/cred payload.
+- Chain: rb_erase one-child splice writes fake_fops into `ashmem_misc->fops`
+  (0xffffffff822cab30); `open(/dev/ashmem)` → `fops->open` (+0x68) = ret2usr stub
+  (SMEP off) → `commit_creds(prepare_kernel_cred(0))` → uid 0; stub also restores
+  `misc->fops=&ashmem_fops` in-kernel so closing the fd doesn't panic.
+- On uid 0 it deploys `/data/local/tmp/rootd` (setuid-root, **survives reboot**) +
+  a 127.0.0.1:1337 root daemon. After that, no exploit re-fire needed for root.
 
-If your instance's BlueStacks build has already shipped the fix, it isn't vulnerable
-to GhostLock and you'll need another root source that satisfies the same `rootd`
-contract. **Check your build's patch status before assuming it's vulnerable.**
+Initial fire is ~20–80% clean per fresh boot; a retry-until-root driver reboots on
+crash. Full detail + all offsets + the exact adjust_prio_chain fire condition: `NOTES.md`.
 
-## Build (WSL / Linux host)
+## Rebuild
 
 ```bash
-# 0. check your BlueStacks build matches (or learn it needs re-derived addresses):
-./scripts/00-check-compat.sh
-# 1. get a mainline 4.19.195 source tree, point KDIR at it, then:
-KDIR=~/ksu_build/linux-4.19.195 ./scripts/01-prep-kernel.sh
-# 2. get the ported KernelSU-Next source. Either clone the full fork directly:
-git clone -b ghostlock-4.19-x86_64 \
-  https://github.com/KeiraOMG0/ghostlock-ksu-next ~/ksu_build/KernelSU-Next
-#    ...or apply the patch onto pinned upstream to review the diff:
-KSU_DIR=~/ksu_build/KernelSU-Next ./scripts/02-apply-port.sh
-# 3. build kernelsu.ko (SYMS = Module.symvers harvested from the target's modules):
-KDIR=~/ksu_build/linux-4.19.195 \
-KSUK=~/ksu_build/KernelSU-Next/kernel \
-SYMS=~/ksu_build/ghost_symvers/Module.symvers \
-  ./scripts/03-build-ksu.sh
+./build.sh            # builds out/trigger by default
+./build.sh exploit    # -> out/exploit   (PIE; the STATIC working one is out/exploit_np)
+# the working static binary was built: clang -O2 -pthread -fno-pie -static
+# NDK: set ANDROID_NDK_HOME, or edit build.sh (defaults to android-ndk-r27d)
+```
+`exploit_np` does NOT survive instance reboot in /data/local/tmp (it's big/static) —
+re-push after every reboot; `rootd` (setuid) does survive.
+
+## Deploy (from PC)
+
+```bash
+adb -s 127.0.0.1:5595 push out/exploit_np /data/local/tmp/exploit_np
+adb -s 127.0.0.1:5595 shell 'cd /data/local/tmp && chmod 755 exploit_np && \
+  PAYLOAD=1 RECVBLOCK=5000 RECVHOLDS=1 ./exploit_np rchain bss 15 130'
+# then KSU:  scripts/ghostroot.bat   (insmod kernelsu_go.ko + ksud + verify)
 ```
 
-Result: `kernelsu.ko` (~264 KB, vermagic matching 4.19.195). See **[`docs/PORT.md`]
-(docs/PORT.md)** for why each config flag, the 28-undefined-symbol resolution, the
-`--defsym` trick, and re-deriving addresses for a different build.
+## Crash-safe protocol
 
-You also need **`ksud`** (KernelSU-Next's userspace daemon, x86_64, from their
-release matching the manager) and the **KernelSU-Next manager APK**
-(`com.rifsxd.ksunext`). All three layers are required — see `docs/PORT.md`.
+Every bad attempt can oops the guest (panic_on_oops=1 → reboot ~2-3min, self-restarts).
+Ground truth = the **guest serial console** captured in
+`C:\ProgramData\BlueStacks_nxt\Logs\Player.log` as `SER ... GUEST: [ts] ...` lines.
+Grep for `GUEST.*(BUG|RIP|Rebooting)`. Only ever touch the **clone** (5595), never the
+main Pie64/5555 instance. Admin broker for force-close/relaunch: `F:\updater`
+(`run_admin.py`; token in `.broker.json` is SECRET — never commit/print).
 
-## Run (Windows host, from your PC via adb)
+## Related
 
-Stage on the instance (once per boot, or persistently): `rootd`, `ksud`,
-`kernelsu.ko` (as `/data/local/tmp/kernelsu_go.ko`), `zygisk_boot.sh`. Then:
-
-```
-scripts\ghostroot.bat            # one-click: wait -> load KSU -> set manager -> verify uid 0
-scripts\ghostroot.bat --zygisk   # also bring up NeoZygisk + LSPosed
-scripts\root-menu.bat            # interactive menu
-```
-
-`ghostroot.sh` is idempotent and waits out an offline/rebooting instance. The scripts
-run `.sh` via Git Bash (fallback WSL) on Windows.
-
-Once KSU is live, **apps request root from the KernelSU-Next manager** like on any
-rooted device (Shizuku in root mode, etc.) — no Shizuku/wireless-debugging dance
-needed; that was only ever a no-root workaround.
-
-## Scope / limits
-
-- Targets **BlueStacks 5.22.150.1014, Pie64, 4.19.195 x86_64** specifically. May
-  work on other versions; the `--defsym` addresses are build-specific (re-derive
-  for other builds — `docs/PORT.md`). Check first: `scripts/00-check-compat.sh`,
-  `docs/COMPAT.md`.
-- Root is runtime/temporary: the module reloads each boot; `rootd` (if setuid on a
-  persistent fs) survives. No persistence into signed disks.
-- **Zygisk:** zygote + app injection work via NeoZygisk; system_server/LSPosed
-  framework is not fully active on this API-28 build (`docs/PORT.md`).
-
-## Credits & licenses
-
-- **KernelSU-Next** (GPLv2) — the upstream this ports. The port keeps its license;
-  the patch applies on top of a pinned upstream commit (`port/BASE_COMMIT.txt`).
-  Full modified source (GPLv2): https://github.com/KeiraOMG0/ghostlock-ksu-next
-  (branch `ghostlock-4.19-x86_64`), a fork of KernelSU-Next with history preserved.
-- **NeoZygisk** (JingMatrix, GPLv3) — the Zygisk implementation used.
-- **CVE-2026-43499 / GhostLock** — public vulnerability, patched upstream ~April
-  2026; referenced, not included.
-- The 4.19/x86_64 port, build system, and bring-up scripts are provided under the
-  same terms as their respective upstreams where derivative, MIT for the original
-  scripts/docs. See `LICENSE`.
+- NOTES.md — full technical log (read this first for anything deep).
+- ../ghostlock-ksu-release/ — the PUBLIC, exploit-free KSU-port repo.
+- Memory: `bluestacks-gpl-investigation` (milestones, fixes, the GPL/CD thread).
+- external/CyberMeowfia/IonStack/ — upstream technique reference (untrusted, read-only).

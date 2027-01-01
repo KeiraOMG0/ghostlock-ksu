@@ -26,17 +26,14 @@ ROOTD=/data/local/tmp/rootd
 KSUD=/data/local/tmp/ksud
 KO=/data/local/tmp/kernelsu_go.ko
 
-# locate adb: $ADB env, then PATH, then common locations. Override with ADB=...
-ADB_CANDIDATES="${ADB:-}
-$(command -v adb 2>/dev/null)
-/c/Program Files/BlueStacks_nxt/HD-Adb.exe
-$HOME/platform-tools/adb.exe
-$HOME/Desktop/platform-tools/adb.exe"
+# locate adb
 ADB=""
-while IFS= read -r c; do
+for c in "/c/Users/Keira/Desktop/platform-tools/adb.exe" \
+         "/c/Program Files/BlueStacks_nxt/HD-Adb.exe" \
+         "$(command -v adb 2>/dev/null)"; do
   [ -n "$c" ] && [ -x "$c" ] && { ADB="$c"; break; }
-done <<< "$ADB_CANDIDATES"
-[ -z "$ADB" ] && { echo "[!] adb not found. Set ADB=/path/to/adb and re-run."; exit 1; }
+done
+[ -z "$ADB" ] && { echo "[!] adb not found (edit ADB= in ghostroot.sh)"; exit 1; }
 adb() { "$ADB" -s "$SERIAL" "$@"; }
 
 echo "[ghostroot] target $SERIAL"

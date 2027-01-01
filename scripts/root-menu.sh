@@ -13,17 +13,15 @@
 set -u
 
 # --- config ------------------------------------------------------------------
-# adb: $ADB env, then PATH, then common locations. Override with ADB=...
-ADB_CANDIDATES="${ADB:-}
-$(command -v adb 2>/dev/null)
-/c/Program Files/BlueStacks_nxt/HD-Adb.exe
-$HOME/platform-tools/adb.exe
-$HOME/Desktop/platform-tools/adb.exe"
+# adb: prefer Desktop platform-tools, fall back to BlueStacks HD-Adb.
 ADB=""
-while IFS= read -r cand; do
+for cand in \
+  "/c/Users/Keira/Desktop/platform-tools/adb.exe" \
+  "/c/Program Files/BlueStacks_nxt/HD-Adb.exe" \
+  "$(command -v adb 2>/dev/null)"; do
   if [ -n "$cand" ] && [ -x "$cand" ]; then ADB="$cand"; break; fi
-done <<< "$ADB_CANDIDATES"
-if [ -z "$ADB" ]; then echo "[!] adb not found. Set ADB=/path/to/adb and re-run."; read -r _; exit 1; fi
+done
+if [ -z "$ADB" ]; then echo "[!] adb not found. Edit ADB= at top of script."; read -r _; exit 1; fi
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 EXPLOIT="$SCRIPT_DIR/../out/exploit_np"
