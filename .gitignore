@@ -1,0 +1,49 @@
+# Build outputs
+*.ko
+*.o
+*.mod
+*.mod.c
+*.cmd
+*.order
+*.symvers
+modules.builtin*
+.tmp_versions/
+*.a
+*.so
+
+# Kernel / KSU source trees (cloned by scripts, not committed)
+linux-4.19.195/
+linux-4.19.195.tar.*
+KernelSU-Next/
+rsuntk-ksu/
+ksu_build/
+
+# Harvested from the target — build-specific, user supplies their own
+ghost_symvers/
+Module.symvers
+
+# Secrets / local config — never commit
+*.broker.json
+.broker.json
+*token*
+*.key
+*.pem
+.env
+*.local
+
+# Do NOT commit any exploit artifacts if they end up in-tree locally
+exploit*
+rootd
+*exploit_np*
+trigger*
+
+# OS / editor
+.DS_Store
+Thumbs.db
+*.swp
+*~
+.vscode/
+.idea/
+
+# Logs
+*.log
