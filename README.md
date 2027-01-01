@@ -19,6 +19,8 @@ step you bring yourself (below).
 **In this repo (all original / GPL-clean):**
 - `port/` — the KernelSU-Next 4.19-x86_64 port as a patch against a pinned base
   commit, plus the new files (`compat419.h`, `ksym_stubs.c`, `pkg_observer.h`).
+  The **full modified KernelSU-Next source tree** (GPLv2) is published as a fork:
+  **https://github.com/KeiraOMG0/ghostlock-ksu-next** (branch `ghostlock-4.19-x86_64`).
 - `scripts/01..03` — prepare a 4.19.195 kernel tree, apply the port, build `kernelsu.ko`.
 - `scripts/ghostroot.sh` + `.bat` — one-click late-load: waits for the instance,
   loads the module, sets the manager, verifies `uid=0`.
@@ -56,7 +58,10 @@ contract. **Check your build's patch status before assuming it's vulnerable.**
 ```bash
 # 1. get a mainline 4.19.195 source tree, point KDIR at it, then:
 KDIR=~/ksu_build/linux-4.19.195 ./scripts/01-prep-kernel.sh
-# 2. clone + patch KernelSU-Next at the pinned base commit:
+# 2. get the ported KernelSU-Next source. Either clone the full fork directly:
+git clone -b ghostlock-4.19-x86_64 \
+  https://github.com/KeiraOMG0/ghostlock-ksu-next ~/ksu_build/KernelSU-Next
+#    ...or apply the patch onto pinned upstream to review the diff:
 KSU_DIR=~/ksu_build/KernelSU-Next ./scripts/02-apply-port.sh
 # 3. build kernelsu.ko (SYMS = Module.symvers harvested from the target's modules):
 KDIR=~/ksu_build/linux-4.19.195 \
@@ -104,6 +109,8 @@ needed; that was only ever a no-root workaround.
 
 - **KernelSU-Next** (GPLv2) — the upstream this ports. The port keeps its license;
   the patch applies on top of a pinned upstream commit (`port/BASE_COMMIT.txt`).
+  Full modified source (GPLv2): https://github.com/KeiraOMG0/ghostlock-ksu-next
+  (branch `ghostlock-4.19-x86_64`), a fork of KernelSU-Next with history preserved.
 - **NeoZygisk** (JingMatrix, GPLv3) — the Zygisk implementation used.
 - **CVE-2026-43499 / GhostLock** — public vulnerability, patched upstream ~April
   2026; referenced, not included.
