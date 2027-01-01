@@ -1,4 +1,12 @@
-# Build outputs
+# ---------------------------------------------------------------------------
+# Distribution policy:
+#   SOURCE  -> committed here, so `git clone` gives the full buildable source.
+#   BINARIES-> never committed; published as downloadable GitHub Release assets.
+# This .gitignore keeps compiled/packaged artifacts out of the tree so the
+# clone stays source-only, while releases carry the prebuilt binaries.
+# ---------------------------------------------------------------------------
+
+# Build outputs (compiled intermediates / modules)
 *.ko
 *.o
 *.mod
@@ -10,6 +18,19 @@ modules.builtin*
 .tmp_versions/
 *.a
 *.so
+
+# Packaged / prebuilt release binaries (download these from Releases, not git)
+out/
+dist/
+release/
+*.img
+*.bin
+*.elf
+*.zip
+*.apk
+*.7z
+*.xz
+*.gz
 
 # Kernel / KSU source trees (cloned by scripts, not committed)
 linux-4.19.195/
