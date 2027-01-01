@@ -5,6 +5,11 @@
 bring-up scripts, and a Zygisk (NeoZygisk) + LSPosed bring-up — for rooting **your
 own** BlueStacks instance.
 
+> **Built and verified against BlueStacks `5.22.150.1014`** (Pie64, kernel 4.19.195
+> x86_64). It may work on other versions, but the kernel-symbol addresses are
+> build-specific — **run `scripts/00-check-compat.sh` first** to see if your build
+> matches or needs the addresses re-derived. See [`docs/COMPAT.md`](docs/COMPAT.md).
+
 This is the part no existing tool does: a working **KernelSU** on BlueStacks' old
 x86_64 guest kernel, with no kernel rebuild, no vendor source, and no modification of
 BlueStacks' signed disks. Obtaining the *initial* root is a separate, already-solved
@@ -56,6 +61,8 @@ contract. **Check your build's patch status before assuming it's vulnerable.**
 ## Build (WSL / Linux host)
 
 ```bash
+# 0. check your BlueStacks build matches (or learn it needs re-derived addresses):
+./scripts/00-check-compat.sh
 # 1. get a mainline 4.19.195 source tree, point KDIR at it, then:
 KDIR=~/ksu_build/linux-4.19.195 ./scripts/01-prep-kernel.sh
 # 2. get the ported KernelSU-Next source. Either clone the full fork directly:
@@ -98,8 +105,10 @@ needed; that was only ever a no-root workaround.
 
 ## Scope / limits
 
-- Targets **BlueStacks Pie64, 4.19.195 x86_64** specifically. The `--defsym`
-  addresses are build-specific (re-derive for other builds — `docs/PORT.md`).
+- Targets **BlueStacks 5.22.150.1014, Pie64, 4.19.195 x86_64** specifically. May
+  work on other versions; the `--defsym` addresses are build-specific (re-derive
+  for other builds — `docs/PORT.md`). Check first: `scripts/00-check-compat.sh`,
+  `docs/COMPAT.md`.
 - Root is runtime/temporary: the module reloads each boot; `rootd` (if setuid on a
   persistent fs) survives. No persistence into signed disks.
 - **Zygisk:** zygote + app injection work via NeoZygisk; system_server/LSPosed
